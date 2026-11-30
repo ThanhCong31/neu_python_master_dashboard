@@ -272,6 +272,7 @@ def run():
     signups = []
     candidates = []
     scores = []
+    now = datetime.now(timezone.utc)
 
     for idx, r in df_reg.iterrows():
         stt = idx + 1
