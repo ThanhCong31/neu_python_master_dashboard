@@ -276,12 +276,6 @@ def run():
     for idx, r in df_reg.iterrows():
         stt = idx + 1
         cid = f"PT-{stt:03d}"
-        score_row = df_score_clean[df_score_clean["Email"] == r["pm-email"]].iloc[0]
-
-        raw_payment = str(clean(r.get("payment_status")) or "").casefold()
-        is_paid = raw_payment in ("completed", "đã thanh toán")
-        is_free = raw_payment in ("free", "miễn phí", "miễn phí (free)")
-        payment_status = "Đã thanh toán" if is_paid else "Miễn phí" if is_free else "Chưa thanh toán"
         province = norm_province(r.get("pm-tinhthanh"))
         board = r.get("pm-bang")
         school = r.get("pm-truong")
@@ -289,6 +283,34 @@ def run():
         email = r.get("pm-email")
         name = r.get("pm-hoten")
         partner_tag = clean(r.get("partner"))
+
+        raw_payment = str(clean(r.get("payment_status")) or "").casefold()
+        is_paid = raw_payment in ("completed", "đã thanh toán")
+        is_free = raw_payment in ("free", "miễn phí", "miễn phí (free)")
+        payment_status = "Đã thanh toán" if is_paid else "Miễn phí" if is_free else "Chưa thanh toán"
+
+        score_matches = df_score_clean[df_score_clean["Email"] == r["pm-email"]]
+        if len(score_matches) > 0:
+            score_row = score_matches.iloc[0]
+        else:
+            score_row = {
+                "VL – Cấp COS Pro": "COS Pro Level 3" if board == "Bảng A" else "COS Pro Level 2",
+                "VL – Đọc hiểu code": None,
+                "VL – Design (thiết kế · viết hàm)": None,
+                "VL – Debugging": None,
+                "VL – Tổng (/1000)": 0.0,
+                "VL – Hạng trong bảng": 999,
+                "Vượt vòng loại (Top 10%)": "Không",
+                "CK – Cấp COS Pro": None,
+                "CK – Đọc hiểu code": None,
+                "CK – Design": None,
+                "CK – Debugging": None,
+                "CK – Tổng (/1000)": None,
+                "CK – Hạng trong bảng": None,
+                "Chứng chỉ COS Pro (≥600)": "Không",
+                "VL – Xếp loại": "Yếu",
+                "CK – Xếp loại": None,
+            }
 
         # Tags đối tác (Hỗ trợ mở rộng theo đối tác cụ thể và nhóm)
         p_tags = []
@@ -445,7 +467,9 @@ def run():
 
     # 3. Exam Scores
     for _, dr in df_details.iterrows():
-        c_doc = next(c for c in candidates if c["email"] == dr["Email"])
+        c_doc = next((c for c in candidates if c["email"] == dr["Email"]), None)
+        if not c_doc:
+            continue
         rnd_key = "qualifier" if dr["Vòng"] == "Vòng loại" else "final"
         sec_name = dr["Phần thi"]
         sec_key = "reading" if "đọc hiểu" in sec_name.lower() else ("design" if "design" in sec_name.lower() else "debugging")
