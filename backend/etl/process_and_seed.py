@@ -465,6 +465,140 @@ def run():
         }
         candidates.append(cand_doc)
 
+    # 2.5. Bổ sung các thí sinh có trong file điểm nhưng chưa có trong file đăng ký web
+    existing_cand_emails = {c["email"] for c in candidates if c.get("email")}
+    for _, s_row in df_score_clean.iterrows():
+        s_email = s_row.get("Email")
+        if not s_email or s_email in existing_cand_emails:
+            continue
+        
+        stt = len(candidates) + 1
+        cid = f"PT-{stt:03d}"
+        cand_id = f"PM119:{stt:03d}"
+        
+        board = s_row.get("Bảng")
+        school = s_row.get("Trường")
+        province = norm_province(s_row.get("Tỉnh/TP"))
+        name = s_row.get("Họ tên")
+        is_paid = s_row.get("Đã thanh toán") == "Có"
+        
+        cand_school_info = norm_school(school)
+        p_tags = []
+        school_lower = str(school or "").lower()
+        if "nguyễn huệ" in school_lower or "nguyen hue" in school_lower:
+            p_tags.append("NH")
+        if "kinh tế quốc dân" in school_lower or "neu" in school_lower:
+            p_tags.append("NEU")
+        if board == "Bảng A":
+            p_tags.append("THPT")
+        if board == "Bảng B":
+            p_tags.append("DH")
+            p_tags.append("NEU")
+        if province in ["TP. Hồ Chí Minh", "Bình Dương", "Đồng Nai", "Cần Thơ", "Lâm Đồng", "Khánh Hòa"]:
+            p_tags.append("MIENNAM")
+        p_tags = sorted(list(set(p_tags)))
+
+        vl_total = float(s_row["VL – Tổng (/1000)"]) if pd.notna(s_row.get("VL – Tổng (/1000)")) else 0.0
+        ck_total = float(s_row["CK – Tổng (/1000)"]) if pd.notna(s_row.get("CK – Tổng (/1000)")) else None
+        
+        cand_doc = {
+            "_id": cand_id,
+            "dataset": "PM119",
+            "stt": stt,
+            "contact_id": cid,
+            "email": s_email,
+            "full_name": name,
+            "board": board,
+            "school": cand_school_info["school"],
+            "school_type": cand_school_info["school_type"],
+            "school_id": cand_school_info["school_id"],
+            "province": province,
+            "region": region_of(province),
+            "paid": is_paid,
+            "is_paid_monetary": is_paid,
+            "is_registered_valid": is_paid,
+            "simulated": True,
+            "qualifier": {
+                "level": s_row.get("VL – Cấp COS Pro"),
+                "sections": {
+                    "reading": float(s_row["VL – Đọc hiểu code"]) if pd.notna(s_row.get("VL – Đọc hiểu code")) else 0,
+                    "design": float(s_row["VL – Design (thiết kế · viết hàm)"]) if pd.notna(s_row.get("VL – Design (thiết kế · viết hàm)")) else 0,
+                    "debugging": float(s_row["VL – Debugging"]) if pd.notna(s_row.get("VL – Debugging")) else 0,
+                },
+                "total": vl_total,
+                "rank": int(s_row["VL – Hạng trong bảng"]) if pd.notna(s_row.get("VL – Hạng trong bảng")) else 999,
+                "grade": s_row.get("VL – Xếp loại")
+            },
+            "final": {
+                "level": s_row.get("CK – Cấp COS Pro"),
+                "sections": {
+                    "reading": float(s_row["CK – Đọc hiểu code"]) if pd.notna(s_row.get("CK – Đọc hiểu code")) else 0,
+                    "design": float(s_row["CK – Design"]) if pd.notna(s_row.get("CK – Design")) else 0,
+                    "debugging": float(s_row["CK – Debugging"]) if pd.notna(s_row.get("CK – Debugging")) else 0,
+                },
+                "total": ck_total,
+                "rank": int(s_row["CK – Hạng trong bảng"]) if pd.notna(s_row.get("CK – Hạng trong bảng")) else None,
+                "grade": s_row.get("CK – Xếp loại")
+            } if ck_total is not None else None,
+            "advanced": s_row.get("Vượt vòng loại (Top 10%)") == "Có",
+            "best_total": max([x for x in [vl_total, ck_total] if x is not None]),
+            "certificate": s_row.get("Chứng chỉ COS Pro (≥600)") == "Có",
+            "partners": ["DN"] + p_tags
+        }
+        candidates.append(cand_doc)
+        existing_cand_emails.add(s_email)
+        
+        # Bổ sung vào contacts để thống kê trên dashboard luôn chuẩn
+        contacts.append({
+            "_id": cid,
+            "contact_id": cid,
+            "full_name": name,
+            "email": s_email,
+            "phone": None,
+            "board": board,
+            "province": province,
+            "region": region_of(province),
+            "school": cand_school_info["school"],
+            "school_type": cand_school_info["school_type"],
+            "school_id": cand_school_info["school_id"],
+            "web_registered": False,
+            "payment_status": "Đã thanh toán" if is_paid else "Chưa thanh toán",
+            "paid": is_paid,
+            "is_paid_monetary": is_paid,
+            "is_registered_valid": is_paid,
+            "fee": 500000.0,
+            "revenue": 500000.0 if is_paid else 0.0,
+            "has_external": False,
+            "talkshow_form": False,
+            "fb_form": False,
+            "wants_talkshow": None,
+            "question": None,
+            "self_declared": "Có",
+            "merged_count": 1,
+            "data_rows": 1,
+            "sources": ["Bảng điểm"],
+            "source_combo": "Bảng điểm",
+            "first_touch": now,
+            "web_registered_at": None,
+            "segment": "Đã thanh toán" if is_paid else "Chưa thanh toán",
+            "segment_name": "Nhóm hoàn tất" if is_paid else "Nhóm tiềm năng",
+            "sub_segment": board,
+            "drip": "Drip-1",
+            "flags": [],
+            "pic": "Ban Tuyển Sinh",
+            "notes": "Nhập từ bảng điểm thi",
+            "utm_partners": [],
+            "promo_codes": [],
+            "dob": None,
+            "cccd": None,
+            "channel_base": "Trực tiếp",
+            "channel": "Trực tiếp",
+            "channel_is_assumed": False,
+            "exam_venue": "Hà Nội" if region_of(province) == "Miền Bắc" else "TP.HCM",
+            "exam_venue_address": "Cơ sở PTIT",
+            "partners": p_tags
+        })
+
     # 3. Exam Scores
     for _, dr in df_details.iterrows():
         c_doc = next((c for c in candidates if c["email"] == dr["Email"]), None)
@@ -759,20 +893,26 @@ def run():
         leads.append(lead_doc)
 
     # 4. Ghi vào MongoDB
-    print(f"-> Đang nạp {len(contacts)} contacts...")
-    db.contacts.insert_many(contacts)
-    print(f"-> Đang nạp {len(signups)} signups...")
-    db.signups.insert_many(signups)
-    print(f"-> Đang nạp {len(leads)} external leads...")
-    db.leads.insert_many(leads)
-    print(f"-> Đang nạp {len(candidates)} exam candidates...")
-    db.exam_candidates.insert_many(candidates)
-    print(f"-> Đang nạp {len(scores)} exam scores...")
-    db.exam_scores.insert_many(scores)
+    if contacts:
+        print(f"-> Đang nạp {len(contacts)} contacts...")
+        db.contacts.insert_many(contacts)
+    if signups:
+        print(f"-> Đang nạp {len(signups)} signups...")
+        db.signups.insert_many(signups)
+    if leads:
+        print(f"-> Đang nạp {len(leads)} external leads...")
+        db.leads.insert_many(leads)
+    if candidates:
+        print(f"-> Đang nạp {len(candidates)} exam candidates...")
+        db.exam_candidates.insert_many(candidates)
+    if scores:
+        print(f"-> Đang nạp {len(scores)} exam scores...")
+        db.exam_scores.insert_many(scores)
 
     # 5. Raw signups, talkshow, fb leads
     raw_signups = [dict(r) for _, r in df_reg.iterrows()]
-    db.raw_web_signups.insert_many(raw_signups)
+    if raw_signups:
+        db.raw_web_signups.insert_many(raw_signups)
 
     if not df_talkshow.empty:
         db.raw_talkshow.insert_many([dict(r) for _, r in df_talkshow.iterrows()])
